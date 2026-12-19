@@ -4,6 +4,7 @@ import { Download, ExternalLink, ListMusic, PencilLine, Play, Trash2 } from 'luc
 import { useMemo, useState } from 'react';
 import { HeroDim, CollectionHero, formatDate } from '@/components/collection/CollectionHeader';
 import { CollectionToolbar, useTrackFilter } from '@/components/collection/CollectionToolbar';
+import { useTrackLocator } from '@/components/collection/use-track-locator';
 import { EmptyState, ErrorState } from '@/components/common/AsyncState';
 import { downloads } from '@/components/downloads/download-store';
 import { useNavigation } from '@/components/layout/navigation';
@@ -49,6 +50,17 @@ export function LocalPlaylistView({ id, title }: { id: string; title?: string })
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const downloadable = useMemo(() => catalogTracks(tracks), [tracks]);
+  const listKey = `local:${id}:${reverse}`;
+  const locator = useTrackLocator({
+    scope: listKey,
+    track: player.track,
+    list: { items: tracks, nextOffset: tracks.length, hasMore: false, loadMore: async () => null },
+    blocked: !playlist,
+    onFound: () => {
+      if (filtering) { setFilter(''); toast.info('已清除筛选，显示当前播放歌曲'); }
+      setViewMode('list');
+    },
+  });
 
   if (entry?.missing) return <Page><EmptyState icon={<ListMusic size={32} strokeWidth={1.2} />} message="这个本地歌单不存在或已被删除" /></Page>;
   if (entry?.error && !playlist) return <Page><ErrorState message={entry.error} onRetry={() => void localPlaylists.load(id).catch(() => undefined)} /></Page>;
@@ -114,8 +126,11 @@ export function LocalPlaylistView({ id, title }: { id: string; title?: string })
         sortLabel={reverse ? '倒序' : '正序'}
         onToggleSort={() => setReverse(value => !value)}
         onPlayAll={() => play()}
+        onLocateCurrent={() => void locator.locate()}
+        locating={locator.locating}
+        locateDisabled={!player.track.songId && !player.track.localId}
         viewMode={viewMode}
-        onViewModeChange={setViewMode}
+        onViewModeChange={mode => { locator.clearReveal(); setViewMode(mode); }}
       />
       {viewMode === 'crate' ? (
         <VinylCrateView
@@ -127,6 +142,8 @@ export function LocalPlaylistView({ id, title }: { id: string; title?: string })
       ) : (
         <SongTable
           tracks={visible}
+          preserveScrollKey={`${listKey}:${filter}`}
+          reveal={locator.reveal}
           loading={!playlist}
           showSource
           selection={selection}

@@ -1,7 +1,7 @@
 'use client';
 
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUpDown, ListChecks, Play } from 'lucide-react';
+import { ArrowUpDown, LocateFixed, ListChecks, LoaderCircle, Play } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { SearchField } from '@/components/common/SearchField';
 import { ViewModeToggle, type CollectionViewMode } from '@/components/music/ViewModeToggle';
@@ -25,7 +25,7 @@ export function useTrackFilter(tracks: Track[]) {
 }
 
 /** Sticky bar of a song list page: count, play all, 批量操作, in-list search. */
-export function CollectionToolbar({ title, total, filter, onFilter, visibleCount, selection, onPlayAll, sortLabel, onToggleSort, viewMode, onViewModeChange }: {
+export function CollectionToolbar({ title, total, filter, onFilter, visibleCount, selection, onPlayAll, onLocateCurrent, locating = false, locateDisabled = false, sortLabel, onToggleSort, viewMode, onViewModeChange }: {
   /** Compact title shown once the hero scrolls away. */
   title?: string;
   /** Songs in the collection (may exceed the rows loaded so far). */
@@ -36,6 +36,9 @@ export function CollectionToolbar({ title, total, filter, onFilter, visibleCount
   visibleCount: number;
   selection: Selection;
   onPlayAll: () => void;
+  onLocateCurrent?: () => void;
+  locating?: boolean;
+  locateDisabled?: boolean;
   sortLabel?: string;
   onToggleSort?: () => void;
   viewMode?: CollectionViewMode;
@@ -45,7 +48,7 @@ export function CollectionToolbar({ title, total, filter, onFilter, visibleCount
   const inCrate = viewMode === 'crate';
   return (
     <StickyBar compactTitle={title}>
-      <div className={styles.toolbar}>
+      <div className={styles.toolbar} data-collection-toolbar>
         <span className={styles.count}>
           歌曲 <small>{total ?? '—'}</small>
           {filter.trim() && <small className={styles.matches}>匹配 {visibleCount} 首</small>}
@@ -53,6 +56,11 @@ export function CollectionToolbar({ title, total, filter, onFilter, visibleCount
         <IconButton label="播放全部" onClick={onPlayAll} disabled={empty}>
           <Play size={16} strokeWidth={0} fill="currentColor" />
         </IconButton>
+        {onLocateCurrent && (
+          <IconButton label={locating ? '正在查找当前播放歌曲' : '定位当前播放歌曲'} onClick={onLocateCurrent} disabled={locating || locateDisabled} active={locating}>
+            {locating ? <LoaderCircle size={16} className={styles.locating} /> : <LocateFixed size={16} strokeWidth={1.6} />}
+          </IconButton>
+        )}
         {onToggleSort && !inCrate && <Button variant="ghost" icon={<ArrowUpDown size={15} strokeWidth={1.5} />} title="切换歌单顺序" onClick={onToggleSort}>{sortLabel}</Button>}
         {!inCrate && (
           <AnimatePresence initial={false} mode="wait">

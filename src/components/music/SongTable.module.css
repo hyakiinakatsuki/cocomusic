@@ -1,6 +1,8 @@
 .table {
   --song-row-height: 58px;
   width: 100%;
+  /* Explicit row anchoring owns prefix refreshes and removes browser compensation. */
+  overflow-anchor: none;
 }
 
 .row {
