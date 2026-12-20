@@ -10,6 +10,7 @@ import { downloads } from '@/components/downloads/download-store';
 import { useNavigation } from '@/components/layout/navigation';
 import { SelectionBar } from '@/components/music/SelectionBar';
 import { SongTable } from '@/components/music/SongTable';
+import { FloatingTrackLocator } from '@/components/music/FloatingTrackLocator';
 import { type CollectionViewMode } from '@/components/music/ViewModeToggle';
 import { VinylCrateView } from '@/components/music/VinylCrateView';
 import { usePlayer } from '@/components/player/player-store';
@@ -55,7 +56,7 @@ export function LocalPlaylistView({ id, title }: { id: string; title?: string })
     scope: listKey,
     track: player.track,
     list: { items: tracks, nextOffset: tracks.length, hasMore: false, loadMore: async () => null },
-    blocked: !playlist,
+    blocked: !playlist || !player.playing,
     onFound: () => {
       if (filtering) { setFilter(''); toast.info('已清除筛选，显示当前播放歌曲'); }
       setViewMode('list');
@@ -126,12 +127,10 @@ export function LocalPlaylistView({ id, title }: { id: string; title?: string })
         sortLabel={reverse ? '倒序' : '正序'}
         onToggleSort={() => setReverse(value => !value)}
         onPlayAll={() => play()}
-        onLocateCurrent={() => void locator.locate()}
-        locating={locator.locating}
-        locateDisabled={!player.track.songId && !player.track.localId}
         viewMode={viewMode}
         onViewModeChange={mode => { locator.clearReveal(); setViewMode(mode); }}
       />
+      <FloatingTrackLocator onLocate={() => void locator.locate()} locating={locator.locating} available={Boolean(playlist && tracks.length)} />
       {viewMode === 'crate' ? (
         <VinylCrateView
           tracks={visible}

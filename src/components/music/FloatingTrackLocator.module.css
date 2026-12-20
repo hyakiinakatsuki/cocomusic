@@ -1,0 +1,47 @@
+.button {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  padding: var(--space-2_5) var(--space-4);
+  border: 1px solid rgba(var(--accent-strong-rgb), 0.32);
+  border-radius: var(--radius-pill);
+  background: var(--popover-solid);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-soft), 0 4px 16px rgba(var(--ink-rgb), 0.1);
+  font-size: var(--fs-lg);
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+}
+
+.button > svg {
+  flex-shrink: 0;
+  color: var(--accent-strong);
+}
+
+.button:hover:not(:disabled) {
+  background: var(--accent-tint);
+  border-color: var(--accent-strong);
+}
+
+.button:disabled {
+  cursor: default;
+  color: var(--text-muted);
+}
+
+.spinner {
+  animation: locating-spin 900ms linear infinite;
+}
+
+@keyframes locating-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+}

@@ -27,18 +27,6 @@
   color: var(--text-muted);
 }
 
-.locating {
-  animation: locating-spin 900ms linear infinite;
-}
-
-@keyframes locating-spin {
-  to { transform: rotate(360deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .locating { animation: none; }
-}
-
 .filter {
   margin-left: auto;
 }

@@ -6,6 +6,7 @@ import { ErrorState } from '@/components/common/AsyncState';
 import { useNavigation } from '@/components/layout/navigation';
 import { SelectionBar } from '@/components/music/SelectionBar';
 import { SongTable } from '@/components/music/SongTable';
+import { FloatingTrackLocator } from '@/components/music/FloatingTrackLocator';
 import { type CollectionViewMode } from '@/components/music/ViewModeToggle';
 import { VinylCrateView } from '@/components/music/VinylCrateView';
 import { usePlayer } from '@/components/player/player-store';
@@ -78,7 +79,7 @@ export function CollectionView({ kind, id, source, title, favorites = false }: C
     scope: listKey,
     track: player.track,
     list: { ...list, items: tracks },
-    blocked: paused || list.loading || list.refreshing,
+    blocked: !player.playing || paused || list.loading || list.refreshing,
     onFound: () => {
       if (filtering) { setFilter(''); toast.info('已清除筛选，显示当前播放歌曲'); }
       setViewMode('list');
@@ -173,11 +174,14 @@ export function CollectionView({ kind, id, source, title, favorites = false }: C
         sortLabel={newestFirst ? (reverse ? '最早在前' : '最新在前') : (reverse ? '倒序' : '正序')}
         onToggleSort={kind === 'playlist' ? () => { selection.exit(); setReverse(value => !value); } : undefined}
         onPlayAll={() => playCollection(undefined, 'play')}
-        onLocateCurrent={() => void locator.locate()}
-        locating={locator.locating}
-        locateDisabled={(!player.track.songId && !player.track.localId) || paused || list.loading || list.refreshing}
         viewMode={kind === 'playlist' ? viewMode : undefined}
         onViewModeChange={kind === 'playlist' ? mode => { locator.clearReveal(); setViewMode(mode); } : undefined}
+      />
+      <FloatingTrackLocator
+        onLocate={() => void locator.locate()}
+        locating={locator.locating}
+        disabled={paused || list.loading || list.refreshing}
+        available={!failed && (tracks.length > 0 || list.hasMore)}
       />
       {failed ? <ErrorState message={list.error} onRetry={list.retry} /> : kind === 'playlist' && viewMode === 'crate' ? (
         <VinylCrateView

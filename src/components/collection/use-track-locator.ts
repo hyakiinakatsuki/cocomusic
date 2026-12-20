@@ -46,17 +46,17 @@ export function useTrackLocator({ scope, track, list, blocked = false, onFound }
       let offset = initial.list.nextOffset;
       // Bound requests even if an upstream returns repeating pages with new offsets.
       for (let pages = 0; more; pages += 1) {
-        if (pages >= 1000) throw new Error('歌单过大，暂时无法完成定位');
+        if (pages >= 1000) throw new Error('列表过大，暂时无法完成定位');
         const page = await initial.list.loadMore();
         if (!current()) return;
         if (!page) throw new Error('歌曲列表暂时无法继续加载，请稍后重试定位');
         if (page.items.some(item => item.id === initial.track.id)) { reveal(); return; }
         more = page.hasMore;
         const next = page.nextOffset ?? offset + page.items.length;
-        if (more && next <= offset) throw new Error('歌单分页没有继续前进，请重试');
+        if (more && next <= offset) throw new Error('列表分页没有继续前进，请重试');
         offset = next;
       }
-      if (current()) toast.info('当前播放歌曲不在这个歌单中');
+      if (current()) toast.info('当前播放歌曲不在此列表中');
     } catch (error) {
       if (current()) toast.error(error instanceof Error ? error.message : '定位失败，请重试');
     } finally {

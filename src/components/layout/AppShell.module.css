@@ -52,6 +52,23 @@
   flex: 1;
 }
 
+/* Page-owned actions portal here so scrolling, sidebar width and zoom cannot
+   move them away from the content viewport or over the player controls. */
+.contentActions {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: var(--space-4);
+  pointer-events: none;
+}
+
+.sheet:has([data-track-locator-slot]) {
+  --page-floating-clearance: calc(44px + var(--space-4) * 2);
+}
+
 .player {
   grid-column: 1 / -1;
 }

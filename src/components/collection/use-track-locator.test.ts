@@ -110,7 +110,7 @@ test('missing tracks and failed pages keep the current view and report distinct 
   let reveals = 0;
   const view = await mount(t, { scope: 'list', track: track(2), list: { items: [track(2, 'netease')], nextOffset: 1, hasMore: false, loadMore: async () => null }, onFound: () => { reveals += 1; } });
   await act(async () => { await view.state().locate(); });
-  assert.match(messages[0], /^info:.*不在这个歌单/);
+  assert.match(messages[0], /^info:.*不在此列表/);
   await view.update({ list: { items: [], nextOffset: 50, hasMore: true, loadMore: async () => null } });
   await act(async () => { await view.state().locate(); });
   assert.match(messages[1], /^error:/);
