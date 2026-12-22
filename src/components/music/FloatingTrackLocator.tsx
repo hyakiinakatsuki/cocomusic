@@ -1,6 +1,6 @@
 'use client';
 
-import { LoaderCircle, LocateFixed } from 'lucide-react';
+import { LoaderCircle } from 'lucide-react';
 import { useIsPresent } from 'framer-motion';
 import { createPortal } from 'react-dom';
 import { usePlayer } from '@/components/player/player-store';
@@ -32,13 +32,18 @@ export function FloatingTrackLocator({ onLocate, locating = false, disabled = fa
       data-track-locator
       aria-label={label}
       aria-busy={locating || undefined}
-      data-tooltip={label}
-      data-tooltip-placement="top"
       disabled={disabled || locating}
       onClick={onLocate}
     >
-      {locating ? <LoaderCircle size={20} aria-hidden className={styles.spinner} /> : <LocateFixed size={20} strokeWidth={1.8} aria-hidden />}
-      <span>{locating ? '查找中…' : '定位当前歌曲'}</span>
+      {locating ? <LoaderCircle size={18} aria-hidden className={styles.spinner} /> : (
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <g stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+            <circle cx="10" cy="10" r="7" />
+            <path d="M10 1v2m0 14v2M1 10h2m14 0h2" />
+          </g>
+          <path fill="currentColor" d="M8.2 7.6a.7.7 0 0 1 1.06-.6l4 2.4a.7.7 0 0 1 0 1.2l-4 2.4a.7.7 0 0 1-1.06-.6z" />
+        </svg>
+      )}
     </button>,
     layer,
     )}
