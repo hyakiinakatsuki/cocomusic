@@ -80,7 +80,7 @@ test('removing and prepending count-paged rows adjusts the next offset', async (
     assert.equal(list.nextOffset, 2);
     await act(async () => list.prepend([0]));
     assert.equal(list.nextOffset, 3);
-    await act(async () => list.loadMore());
+    await act(async () => { list.loadMore(); });
     assert.deepEqual(offsets, [0, 3]);
   } finally { if (root) await act(async () => root.unmount()); }
 });
@@ -98,7 +98,7 @@ test('removing a count-paged row cancels a pending page before changing its offs
   let root!: ReactTestRenderer;
   try {
     await act(async () => { root = create(createElement(Probe)); });
-    await act(async () => list.loadMore());
+    await act(async () => { list.loadMore(); });
     await act(async () => list.removeWhere(item => item === 2));
     assert.equal(signal.aborted, true);
     await act(async () => resolve({ items: [50], total: 100, hasMore: true, nextOffset: 100 }));
@@ -130,7 +130,7 @@ test('editing provider-cursor rows refreshes aligned pages atomically and ignore
   let root!: ReactTestRenderer;
   try {
     await act(async () => { root = create(createElement(Probe)); });
-    await act(async () => list.loadMore());
+    await act(async () => { list.loadMore(); });
     songs = [2, 3, 4];
     await act(async () => list.removeWhere(item => item === 1));
     assert.equal(oldSignal.aborted, true);
@@ -139,7 +139,7 @@ test('editing provider-cursor rows refreshes aligned pages atomically and ignore
     assert.equal(list.refreshing, false);
     await act(async () => releaseOld({ items: [3, 4], total: 4, hasMore: false, nextOffset: 4 }));
     assert.deepEqual(list.items, [2, 3]);
-    await act(async () => list.loadMore());
+    await act(async () => { list.loadMore(); });
     assert.deepEqual(list.items, [2, 3, 4]);
     assert.deepEqual(offsets, [0, 2, 0, 2]);
     songs = [5, 2, 3, 4];
@@ -169,7 +169,7 @@ test('provider-cursor refresh keeps visible rows and blocks paging until the pre
   let pending!: Promise<void>;
   try {
     await act(async () => { root = create(createElement(Probe)); });
-    await act(async () => list.loadMore());
+    await act(async () => { list.loadMore(); });
     assert.deepEqual(list.items, [1, 2, 3, 4]);
     changed = true;
     await act(async () => { pending = list.refresh(); });
@@ -203,12 +203,12 @@ test('failed refresh keeps the old prefix but cannot resume from its stale curso
   let root!: ReactTestRenderer;
   try {
     await act(async () => { root = create(createElement(Probe)); });
-    await act(async () => list.loadMore());
+    await act(async () => { list.loadMore(); });
     edited = true;
     await act(async () => list.refresh());
     assert.equal(list.refreshFailed, true);
     assert.equal(list.hasMore, true);
-    await act(async () => list.loadMore());
+    await act(async () => { list.loadMore(); });
     assert.deepEqual(offsets, [0, 2, 0, 2]);
     assert.equal(list.error, 'offline');
     assert.deepEqual(list.items, [0, 2]);
@@ -216,7 +216,29 @@ test('failed refresh keeps the old prefix but cannot resume from its stale curso
     await act(async () => list.retry());
     assert.equal(list.refreshFailed, false);
     assert.deepEqual(list.items, [1, 3]);
-    await act(async () => list.loadMore());
+    await act(async () => { list.loadMore(); });
     assert.deepEqual(offsets, [0, 2, 0, 2, 0, 2, 5]);
+  } finally { if (root) await act(async () => root.unmount()); }
+});
+
+test('a locator shares an in-flight page and can immediately follow an empty page cursor', async () => {
+  let list!: InfiniteState<number>;
+  const offsets: number[] = [];
+  const load = async (offset: number) => {
+    offsets.push(offset);
+    return { items: offset === 50 ? [] : [offset], total: 101, hasMore: offset < 100, nextOffset: offset + 50 };
+  };
+  function Probe() { list = useInfiniteList('locator', load); return null; }
+  let root!: ReactTestRenderer;
+  try {
+    await act(async () => { root = create(createElement(Probe)); });
+    await act(async () => {
+      const read = list.loadMore();
+      assert.equal(list.loadMore(), read);
+      assert.equal((await read)?.nextOffset, 100);
+      assert.deepEqual((await list.loadMore())?.items, [100]);
+    });
+    assert.deepEqual(offsets, [0, 50, 100]);
+    assert.deepEqual(list.items, [0, 100]);
   } finally { if (root) await act(async () => root.unmount()); }
 });

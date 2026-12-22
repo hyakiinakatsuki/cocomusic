@@ -24,7 +24,8 @@ export type InfiniteState<T> = {
   readonly refreshFailed: boolean;
   error: string;
   hasMore: boolean;
-  loadMore: () => void;
+  /** Reuses in-flight pagination; resolves null when blocked, cancelled or failed. */
+  loadMore: () => Promise<Page<T> | null>;
   refresh: () => Promise<void>;
   retry: () => void;
   /** Drop local rows; reload provider-cursor lists whose offsets may have shifted. */
@@ -35,9 +36,11 @@ export type InfiniteState<T> = {
   prepend: (items: T[]) => void;
 };
 
-type Page<T> = { items: T[]; total: number; hasMore: boolean; nextOffset?: number };
+export type Page<T> = { items: T[]; total: number; hasMore: boolean; nextOffset?: number };
 type ResolvedPage<T> = Page<T> & { nextOffset: number; providerCursor: boolean };
 type State<T> = ResolvedPage<T> & { request: string; loadingMore: boolean; refreshing: boolean; error: string; retry?: 'more' | 'refresh' };
+
+type Request<T> = { request: string; controller: AbortController; promise?: Promise<Page<T> | null> };
 
 function resolvePage<T>(page: Page<T>, offset: number): ResolvedPage<T> {
   const nextOffset = page.nextOffset ?? offset + page.items.length;
@@ -49,7 +52,7 @@ function resolvePage<T>(page: Page<T>, offset: number): ResolvedPage<T> {
 
 /**
  * Offset-paged list keyed by `key`. Changing the key resets and reloads;
- * `loadMore` appends the next page and ignores calls while one is in flight.
+ * `loadMore` appends the next page and shares the in-flight read with concurrent callers.
  * Loading is derived from whether state belongs to the current request.
  */
 export function useInfiniteList<T>(key: string, loadPage: (offset: number, signal: AbortSignal) => Promise<Page<T>>): InfiniteState<T> {
@@ -57,128 +60,114 @@ export function useInfiniteList<T>(key: string, loadPage: (offset: number, signa
   const request = `${key}#${revision}`;
   const [state, setState] = useState<State<T> | null>(null);
   const loader = useLatest(loadPage);
-  const latest = useLatest({ state, request });
-  const controller = useRef<AbortController | null>(null);
-  const paging = useRef(false);
-
-  useEffect(() => {
-    controller.current?.abort();
-    paging.current = false;
-    const current = new AbortController();
-    controller.current = current;
-    loader.current(0, current.signal)
-      .then(page => { if (!current.signal.aborted) setState({ request, ...resolvePage(page, 0), loadingMore: false, refreshing: false, error: '' }); })
-      .catch(error => {
-        if (!current.signal.aborted) setState({ request, items: [], total: 0, hasMore: false, nextOffset: 0, providerCursor: false, loadingMore: false, refreshing: false, error: error instanceof Error ? error.message : '加载失败' });
-      });
-    return () => { current.abort(); controller.current?.abort(); };
-  }, [request, loader]);
-
-  const loadMore = useCallback(() => {
-    const { state: snapshot, request: active } = latest.current;
-    if (!snapshot || snapshot.request !== active || snapshot.loadingMore || paging.current || !snapshot.hasMore || snapshot.retry === 'refresh') return;
-    paging.current = true;
-    const current = new AbortController();
-    controller.current = current;
-    setState(previous => (previous ? { ...previous, loadingMore: true, refreshing: false, error: '', retry: undefined } : previous));
-    loader.current(snapshot.nextOffset, current.signal)
-      .then(page => {
-        if (current.signal.aborted) return;
-        const resolved = resolvePage(page, snapshot.nextOffset);
-        setState(previous => (previous?.request !== active ? previous : { ...previous, ...resolved, items: [...previous.items, ...resolved.items], loadingMore: false, refreshing: false, error: '', retry: undefined }));
-      })
-      .catch(error => {
-        if (!current.signal.aborted) setState(previous => (previous?.request === active
-          ? { ...previous, loadingMore: false, refreshing: false, error: error instanceof Error ? error.message : '加载更多失败，请重试', retry: 'more' } : previous));
-      })
-      .finally(() => { if (controller.current === current) paging.current = false; });
-  }, [latest, loader]);
+  const latestRef = useLatest({ request });
+  // Commit here as well as to React so callers can await several pages without
+  // waiting for a render between them. Every writer runs in an effect/handler.
+  const snapshot = useRef<State<T> | null>(null);
+  const pending = useRef<Request<T> | null>(null);
+  const publish = useCallback((next: State<T>) => { snapshot.current = next; setState(next); }, []);
+  const cancel = useCallback(() => {
+    pending.current?.controller.abort();
+    pending.current = null;
+  }, []);
+  const current = useCallback((read: Request<T>) => pending.current === read
+    && !read.controller.signal.aborted && latestRef.current.request === read.request, [latestRef]);
 
   const refresh = useCallback(async () => {
-    const active = latest.current;
-    const before = active.state;
-    if (!before || before.request !== active.request) return;
-    controller.current?.abort();
-    paging.current = true;
-    const current = new AbortController();
-    controller.current = current;
-    const depth = before.nextOffset;
-    setState(previous => previous?.request !== active.request ? previous : { ...previous, loadingMore: true, refreshing: true, error: '', retry: undefined });
+    const active = latestRef.current;
+    cancel();
+    const before = snapshot.current?.request === active.request ? snapshot.current : null;
+    const depth = before?.nextOffset ?? 0;
+    const read = { request: active.request, controller: new AbortController() };
+    pending.current = read;
+    if (before) publish({ ...before, loadingMore: true, refreshing: true, error: '', retry: undefined });
     try {
       const items: T[] = [];
       let offset = 0;
       let page: ResolvedPage<T>;
       do {
-        const result = await loader.current(offset, current.signal);
-        if (current.signal.aborted) return;
+        const result = await loader.current(offset, read.controller.signal);
+        if (!current(read)) return;
         page = resolvePage(result, offset);
         items.push(...page.items);
         offset = page.nextOffset;
       } while (page.hasMore && offset < depth);
-      setState(previous => previous?.request !== active.request ? previous : {
-        ...previous, ...page, items, loadingMore: false, refreshing: false, error: '', retry: undefined,
-      });
+      publish({ ...page, items, request: active.request, loadingMore: false, refreshing: false, error: '' });
     } catch (error) {
-      if (!current.signal.aborted) setState(previous => previous?.request !== active.request ? previous : {
-        ...previous, loadingMore: false, refreshing: false, error: error instanceof Error ? error.message : '刷新失败，请重试', retry: 'refresh',
+      if (!current(read)) return;
+      publish({
+        ...(before ?? { items: [], total: 0, nextOffset: 0, hasMore: false, providerCursor: false, request: active.request }),
+        loadingMore: false, refreshing: false, error: error instanceof Error ? error.message : '刷新失败，请重试', retry: 'refresh',
       });
     } finally {
-      if (controller.current === current) paging.current = false;
+      if (pending.current === read) pending.current = null;
     }
-  }, [latest, loader]);
+  }, [cancel, current, latestRef, loader, publish]);
+
+  useEffect(() => {
+    void refresh();
+    return cancel;
+  }, [request, cancel, refresh]);
+
+  const loadMore = useCallback((): Promise<Page<T> | null> => {
+    const active = latestRef.current;
+    const before = snapshot.current;
+    if (!before || before.request !== active.request || !before.hasMore || before.retry === 'refresh') return Promise.resolve(null);
+    if (pending.current) return pending.current.request === active.request && pending.current.promise ? pending.current.promise : Promise.resolve(null);
+    const read: Request<T> = { request: active.request, controller: new AbortController() };
+    pending.current = read;
+    publish({ ...before, loadingMore: true, refreshing: false, error: '', retry: undefined });
+    read.promise = (async () => {
+      try {
+        const result = await loader.current(before.nextOffset, read.controller.signal);
+        if (!current(read)) return null;
+        const page = resolvePage(result, before.nextOffset);
+        const previous = snapshot.current!;
+        const next = { ...previous, ...page, items: [...previous.items, ...page.items], loadingMore: false, refreshing: false, error: '', retry: undefined };
+        publish(next);
+        return page;
+      } catch (error) {
+        if (current(read)) publish({ ...snapshot.current!, loadingMore: false, refreshing: false, error: error instanceof Error ? error.message : '加载更多失败，请重试', retry: 'more' });
+        return null;
+      } finally {
+        if (pending.current === read) pending.current = null;
+      }
+    })();
+    return read.promise;
+  }, [current, latestRef, loader, publish]);
 
   const retry = useCallback(() => {
-    const snapshot = latest.current.state;
-    if (snapshot?.request === latest.current.request && snapshot.error && snapshot.retry === 'refresh') void refresh();
-    else if (snapshot?.request === latest.current.request && snapshot.items.length && snapshot.error) loadMore();
+    const before = snapshot.current;
+    if (before?.request === latestRef.current.request && before.retry === 'refresh') void refresh();
+    else if (before?.request === latestRef.current.request && before.error && before.retry === 'more') void loadMore();
     else setRevision(value => value + 1);
-  }, [latest, loadMore, refresh]);
+  }, [latestRef, loadMore, refresh]);
   const removeWhere = useCallback((predicate: (item: T) => boolean) => {
-    const active = latest.current;
-    const before = active.state;
-    if (!before || before.request !== active.request || !before.items.some(predicate)) return;
-    controller.current?.abort();
-    // A provider cursor may represent a page boundary rather than a row count.
-    // Re-read after an edit instead of guessing the new boundary.
-    if (before.providerCursor) {
-      void refresh();
-      return;
-    }
-    paging.current = false;
-    setState(previous => {
-      if (previous?.request !== active.request) return previous;
-      const items = previous.items.filter(item => !predicate(item));
-      const removed = previous.items.length - items.length;
-      return removed ? {
-        ...previous,
-        items,
-        total: Math.max(0, previous.total - removed),
-        nextOffset: Math.max(0, previous.nextOffset - removed),
-        loadingMore: false,
-      } : { ...previous, loadingMore: false };
-    });
-  }, [latest, refresh]);
+    const before = snapshot.current;
+    if (!before || before.request !== latestRef.current.request) return;
+    const items = before.items.filter(item => !predicate(item));
+    const removed = before.items.length - items.length;
+    if (!removed) return;
+    if (before.providerCursor) { void refresh(); return; }
+    cancel();
+    const next = { ...before, items, total: Math.max(0, before.total - removed), nextOffset: Math.max(0, before.nextOffset - removed), loadingMore: false, refreshing: false };
+    publish(next);
+  }, [cancel, latestRef, publish, refresh]);
   const updateWhere = useCallback((predicate: (item: T) => boolean, update: (item: T) => T) => {
-    setState(previous => (previous ? { ...previous, items: previous.items.map(item => (predicate(item) ? update(item) : item)) } : previous));
-  }, []);
-  const prepend = useCallback((items: T[]) => {
-    if (!items.length) return;
-    const active = latest.current;
-    if (active.state?.request !== active.request) return;
-    controller.current?.abort();
-    if (active.state.providerCursor) {
-      void refresh();
-      return;
+    const before = snapshot.current;
+    if (before?.request === latestRef.current.request) {
+      const next = { ...before, items: before.items.map(item => predicate(item) ? update(item) : item) };
+      publish(next);
     }
-    paging.current = false;
-    setState(previous => previous?.request !== active.request ? previous : {
-      ...previous,
-      items: [...items, ...previous.items],
-      total: previous.total + items.length,
-      nextOffset: previous.nextOffset + items.length,
-      loadingMore: false,
-    });
-  }, [latest, refresh]);
+  }, [latestRef, publish]);
+  const prepend = useCallback((items: T[]) => {
+    const before = snapshot.current;
+    if (!items.length || !before || before.request !== latestRef.current.request) return;
+    if (before.providerCursor) { void refresh(); return; }
+    cancel();
+    const next = { ...before, items: [...items, ...before.items], total: before.total + items.length, nextOffset: before.nextOffset + items.length, loadingMore: false, refreshing: false };
+    publish(next);
+  }, [cancel, latestRef, publish, refresh]);
 
   const ready = state?.request === request;
   return {

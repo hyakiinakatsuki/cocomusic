@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorState } from '@/components/common/AsyncState';
 import { useNavigation } from '@/components/layout/navigation';
 import { SelectionBar } from '@/components/music/SelectionBar';
 import { SongTable } from '@/components/music/SongTable';
+import { FloatingTrackLocator } from '@/components/music/FloatingTrackLocator';
 import { type CollectionViewMode } from '@/components/music/ViewModeToggle';
 import { VinylCrateView } from '@/components/music/VinylCrateView';
 import { usePlayer } from '@/components/player/player-store';
@@ -19,6 +20,7 @@ import { catalogTracks, toTrack } from '@/lib/to-track';
 import type { Track } from '@/types/music';
 import { CollectionHeader } from './CollectionHeader';
 import { CollectionToolbar, useTrackFilter } from './CollectionToolbar';
+import { useTrackLocator } from './use-track-locator';
 
 const PAGE = 50;
 /** Queue and download batches stop here (the queue holds 2000). */
@@ -46,7 +48,10 @@ export function CollectionView({ kind, id, source, title, revision = 0 }: Collec
     if (!signal.aborted) setInfo(detail.info);
     return { items: detail.tracks.map(toTrack), total: detail.info.trackCount, hasMore: detail.hasMore, nextOffset: detail.nextOffset };
   }, [kind, id, resolvedSource, reverse]);
-  const list = useInfiniteList<Track>(`${kind}:${resolvedSource}:${id}:${reverse}:${revision}`, loadPage);
+  // Likes update contents, never the identity of the collection being browsed.
+  const listKey = `${kind}:${resolvedSource}:${id}:${reverse}`;
+  const list = useInfiniteList<Track>(listKey, loadPage);
+  const refresh = list.refresh;
   const tracks = useMemo(() => {
     const seen = new Set<string>();
     return list.items.filter(track => {
@@ -55,9 +60,26 @@ export function CollectionView({ kind, id, source, title, revision = 0 }: Collec
       return true;
     });
   }, [list.items]);
-  // An unavailable page can advance the cursor without adding visible rows.
-  const sentinel = useReachEnd(list.loadMore, [list.nextOffset, list.hasMore]);
+  const previous = useRef({ listKey, revision });
+  useEffect(() => {
+    if (previous.current.listKey === listKey && previous.current.revision !== revision) {
+      if (list.loading) return;
+      void refresh();
+    }
+    previous.current = { listKey, revision };
+  }, [listKey, revision, list.loading, refresh]);
   const { filter, setFilter, filtering, visible, selection, selectedTracks } = useTrackFilter(tracks);
+  const locator = useTrackLocator({
+    scope: listKey,
+    track: player.track,
+    list: { ...list, items: tracks },
+    blocked: !player.playing || list.refreshFailed || list.loading || list.refreshing,
+    onFound: () => {
+      if (filtering) setFilter('');
+      setViewMode('list');
+    },
+  });
+  const sentinel = useReachEnd(() => { if (!locator.locating) void list.loadMore(); }, [list.nextOffset, list.hasMore, locator.locating, list.refreshing]);
   const complete = kind === 'album' || !list.hasMore;
 
   /**
@@ -133,7 +155,7 @@ export function CollectionView({ kind, id, source, title, revision = 0 }: Collec
   return (
     <Page gap="sm">
       <CollectionHeader
-        info={info}
+        info={info && !list.loading ? { ...info, trackCount: list.total } : info}
         fallbackTitle={title}
         playingAlbum={playingThisAlbum}
         totalDuration={albumTracksDuration}
@@ -144,7 +166,7 @@ export function CollectionView({ kind, id, source, title, revision = 0 }: Collec
       />
       <CollectionToolbar
         title={info?.name ?? title}
-        total={info?.trackCount}
+        total={list.loading ? info?.trackCount : list.total}
         filter={filter}
         onFilter={setFilter}
         visibleCount={visible.length}
@@ -153,7 +175,13 @@ export function CollectionView({ kind, id, source, title, revision = 0 }: Collec
         onToggleSort={kind === 'playlist' ? () => { selection.exit(); setReverse(value => !value); } : undefined}
         onPlayAll={() => playCollection(undefined, 'play')}
         viewMode={kind === 'playlist' ? viewMode : undefined}
-        onViewModeChange={kind === 'playlist' ? setViewMode : undefined}
+        onViewModeChange={kind === 'playlist' ? mode => { locator.clearReveal(); setViewMode(mode); } : undefined}
+      />
+      <FloatingTrackLocator
+        onLocate={() => void locator.locate()}
+        locating={locator.locating}
+        disabled={list.refreshFailed || list.loading || list.refreshing}
+        available={!failed && (tracks.length > 0 || list.hasMore)}
       />
       {failed ? <ErrorState message={list.error} onRetry={list.retry} /> : kind === 'playlist' && viewMode === 'crate' ? (
         <VinylCrateView
@@ -165,6 +193,8 @@ export function CollectionView({ kind, id, source, title, revision = 0 }: Collec
       ) : (
         <SongTable
           tracks={visible}
+          preserveScrollKey={`${listKey}:${filter}`}
+          reveal={locator.reveal}
           loading={list.loading}
           showAlbum={kind === 'playlist'}
           selection={selection}

@@ -29,14 +29,13 @@ export function LikedView() {
       </Page>
     );
   }
-  const refreshOnLike = likedPlaylist.source === 'kugou-lite' || likedPlaylist.source === 'qq';
   return (
     <CollectionView
       kind="playlist"
       id={likedPlaylist.id}
       source={likedPlaylist.source}
       title="我喜欢的音乐"
-      revision={refreshOnLike ? likesRevision : undefined}
+      revision={likesRevision}
     />
   );
 }
