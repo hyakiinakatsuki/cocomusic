@@ -9,7 +9,7 @@ import { LyricsDuo } from '../LyricsDuo';
 import { LyricsPanel } from '../LyricsPanel';
 import { usePlayer } from '../player-store';
 import { Vinyl } from '../visualizer/Vinyl';
-import { MirrorVisualizer, RingVisualizer, useVisualizer } from '../visualizer/Visualizer';
+import { MirrorVisualizer, RingVisualizer } from '../visualizer/Visualizer';
 import styles from './Stage.module.css';
 const RoamingPlayer = dynamic(() => import('../roaming/RoamingPlayer'), { ssr: false });
 
@@ -30,8 +30,10 @@ const fadeBlock = {
  * The artwork and the text blocks are `layout` elements, so a switch glides
  * them to their new place and size; parts a layout drops fade out.
  */
-export function Stage({ progress, flowActive = false, hideArt = false, onOpenFlow }: {
+export function Stage({ progress, visible = true, flowActive = false, hideArt = false, onOpenFlow }: {
   progress: MotionValue<number>;
+  /** The stage is hidden by the comments page or cover flow. */
+  visible?: boolean;
   /** 封面流 is up: its centre record stands in for the artwork, which hides. */
   flowActive?: boolean;
   /** Shared-element flight is in progress: hide the stage artwork until it lands. */
@@ -43,12 +45,14 @@ export function Stage({ progress, flowActive = false, hideArt = false, onOpenFlo
   const layout = prefs.lyricsLayout;
   const opacity = useTransform(progress, [0, 0.8], [1, 0]);
   const scale = useTransform(progress, [0, 1], [1, 0.94]);
-  const { template } = useVisualizer();
+  const template = prefs.reduceMotion ? 'off' : prefs.lyricsVisualizer;
+  const animating = visible && playing;
   const isBackdrop = prefs.lyricsVisualizer === 'backdrop';
   const ringTemplate = isRingTemplate(template);
   if (prefs.lyricsVisualizer === 'roaming') return (
     <motion.div className={styles.roamingStage} style={{ opacity, scale }}>
-      <RoamingPlayer />
+      {/* This mode owns its WebGL loop; unmount it while completely hidden. */}
+      {visible && <RoamingPlayer />}
     </motion.div>
   );
   return (
@@ -87,26 +91,26 @@ export function Stage({ progress, flowActive = false, hideArt = false, onOpenFlo
         {template === 'vinyl' ? (
           // 经典唱片: the familiar record with its tonearm, no effect.
           <div className={styles.record}>
-            <Vinyl seed={track.coverSeed} src={track.cover} playing={playing} />
+            <Vinyl seed={track.coverSeed} src={track.cover} playing={animating} />
           </div>
         ) : ringTemplate ? (
           // Effects around the artwork: a round cover that turns while playing, the effect circling it.
           <div className={styles.disc}>
-            <RingVisualizer />
-            <Cover data-flow-shape seed={track.coverSeed} src={track.cover} radius={999} className={cn(styles.discCover, styles.artSpin, playing && styles.artSpinning)} />
+            <RingVisualizer visible={visible && !hideArt} />
+            <Cover data-flow-shape seed={track.coverSeed} src={track.cover} radius={999} className={cn(styles.discCover, styles.artSpin, animating && styles.artSpinning)} />
           </div>
         ) : (
           <Cover
             data-flow-shape
             seed={track.coverSeed}
             src={track.cover}
-            className={cn(styles.artCover, !playing && styles.artPaused, prefs.lyricsSpinCover && styles.artSpin, prefs.lyricsSpinCover && playing && styles.artSpinning)}
+            className={cn(styles.artCover, !playing && styles.artPaused, prefs.lyricsSpinCover && styles.artSpin, prefs.lyricsSpinCover && animating && styles.artSpinning)}
             radius={prefs.lyricsSpinCover ? 999 : 18}
           />
         )}
         </div>
         )}
-        {layout === 'standard' && !isBackdrop && <MirrorVisualizer />}
+        {layout === 'standard' && !isBackdrop && <MirrorVisualizer visible={visible} />}
         {layout === 'centered' && (
           <motion.div layout="position" {...fadeBlock} className={cn(styles.centeredMeta, isBackdrop && styles.centeredMetaBackdrop)}>
             <strong>{track.title}</strong>
@@ -120,7 +124,7 @@ export function Stage({ progress, flowActive = false, hideArt = false, onOpenFlo
       <AnimatePresence mode="popLayout" initial={false}>
         {layout === 'centered' ? (
           <motion.div key="duo" layout {...fadeBlock} className={styles.duoWrap}>
-            <LyricsDuo />
+            <LyricsDuo visible={visible} />
           </motion.div>
         ) : (
           <motion.div
@@ -136,7 +140,7 @@ export function Stage({ progress, flowActive = false, hideArt = false, onOpenFlo
               <h2 data-tooltip={track.title} data-tooltip-overflow>{track.title}</h2>
               <p>{track.artist}{track.album ? ` · ${track.album}` : ''}{trial ? <span className={styles.trialTag}>试听</span> : null}</p>
             </motion.header>
-            <LyricsPanel centered={layout === 'lyrics'} />
+            <LyricsPanel centered={layout === 'lyrics'} visible={visible} />
           </motion.div>
         )}
       </AnimatePresence>
