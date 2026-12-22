@@ -10,6 +10,7 @@ import { usePlayer } from '@/components/player/player-store';
 import { cn } from '@/lib/cn';
 import type { Track } from '@/types/music';
 import { Equalizer } from './Equalizer';
+import { TrackTitleCopy } from './TrackTitleCopy';
 import styles from './TrackTile.module.css';
 
 /** Flat song row that only reveals its card surface and actions on hover. */
@@ -19,7 +20,7 @@ export function TrackTile({ track, queue }: { track: Track; queue: Track[] }) {
   const playing = current && player.playing;
 
   return (
-    <motion.div variants={riseItem} className={cn(styles.tile, current && styles.current)} onDoubleClick={() => player.play(track, queue)}>
+    <motion.div variants={riseItem} className={cn(styles.tile, current && styles.current)} onDoubleClick={() => { if (!window.getSelection()?.toString()) player.play(track, queue); }}>
       <button type="button" className={styles.coverButton} onClick={() => player.play(track, queue)} aria-label={`${playing ? '暂停' : '播放'}${track.title}`}>
         <Cover seed={track.coverSeed} src={track.cover} size={48} radius={8} />
         <span className={styles.coverOverlay} aria-hidden>
@@ -38,7 +39,10 @@ export function TrackTile({ track, queue }: { track: Track; queue: Track[] }) {
         </span>
       </button>
       <div className={styles.meta}>
-        <strong data-tooltip={track.title} data-tooltip-overflow>{track.title}</strong>
+        <strong>
+          <span className={styles.titleText} data-tooltip={track.title} data-tooltip-overflow>{track.title}</span>
+          <TrackTitleCopy title={track.title} />
+        </strong>
         <span data-tooltip={`${track.artist}${track.album ? ` · ${track.album}` : ''}`} data-tooltip-overflow>{track.artist}{track.album ? ` · ${track.album}` : ''}</span>
       </div>
       <div className={styles.actions}>

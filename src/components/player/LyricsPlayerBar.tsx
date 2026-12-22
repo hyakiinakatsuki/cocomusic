@@ -6,6 +6,7 @@ import { LikeButton } from '@/components/account/LikeButton';
 import { useDesktopLyrics } from '@/components/desktop-lyrics/use-desktop-lyrics';
 import { downloads } from '@/components/downloads/download-store';
 import { useNavigation } from '@/components/layout/navigation';
+import { TrackTitleCopy } from '@/components/music/TrackTitleCopy';
 import { IconButton, Menu, Slider, toast, type MenuItem } from '@/components/ui';
 import { shareUrl } from '@/lib/share-links';
 import type { CatalogTrack } from '@/server/music/types';
@@ -92,7 +93,10 @@ export function LyricsPlayerBar({ onComments }: { onComments: () => void }) {
       <div className={styles.row}>
         <div className={styles.song}>
           <span className={styles.meta}>
-            <strong data-tooltip={track.title} data-tooltip-overflow>{track.title}</strong>
+            <span className={styles.titleRow}>
+              <strong data-tooltip={track.title} data-tooltip-overflow>{track.title}</strong>
+              <TrackTitleCopy title={track.title} />
+            </span>
             <TrackByline artist={track.artist} platform={player.alternatePlatform} />
           </span>
           {track.songId && <LikeButton songId={track.songId} title={track.title} source={track.source} size="md" iconSize={19} count={stats.likeCount} />}
