@@ -86,7 +86,9 @@ export function QueuePanel() {
   // A drawer can render before ResizeObserver reports its first height. Keep a
   // useful initial window so a long queue never flashes only the first few rows.
   const baseWindow = getQueueWindow(queue.length, scrollTop, viewportHeight || 400);
-  const dragIndex = dragId ? queue.findIndex(item => item.id === dragId) : -1;
+  // Drag pointer updates re-render this panel at frame rate. Keep scans over
+  // the full queue tied to queue changes, not each pointer position.
+  const dragIndex = useMemo(() => dragId ? queueIds.indexOf(dragId) : -1, [dragId, queueIds]);
   const mountedIndices = isLongQueue ? Array.from({ length: baseWindow.end - baseWindow.start }, (_, offset) => baseWindow.start + offset) : queue.map((_, index) => index);
   if (isLongQueue && dragIndex >= 0 && !mountedIndices.includes(dragIndex)) mountedIndices.push(dragIndex);
 
@@ -286,7 +288,7 @@ export function QueuePanel() {
     return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onPointer); };
   }, [queueOpen, setQueueOpen]);
 
-  const total = queue.reduce((sum, item) => sum + (item.duration ?? 0), 0);
+  const total = useMemo(() => queue.reduce((sum, item) => sum + (item.duration ?? 0), 0), [queue]);
 
   return (
     <>
